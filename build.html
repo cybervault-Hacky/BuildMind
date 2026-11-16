@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Build a Game — BuildMind</title>
   <meta name="description" content="Describe the game you want to build and let BuildMind plan, build and test it.">
-  <meta name="theme-color" content="#060608">
+  <meta name="theme-color" content="#08090c">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="BuildMind">
   <meta property="og:title" content="Build a Game — BuildMind">
@@ -15,7 +15,9 @@
   <meta property="og:image" content="assets/game-scenes/scene-lattice.svg">
   <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
   <script src="js/boot-class.js"></script>
+  <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/animations.css">
   <link rel="stylesheet" href="css/responsive.css">
   <noscript>
@@ -87,7 +89,27 @@
 
         <p class="sr-only" id="build-live" role="status" aria-live="polite"></p>
 
-        <div class="workspace">
+        <!-- The workspace needs a session. While the session is being checked
+             nothing is shown, so the page never flashes a signed-in layout it
+             then has to take away. -->
+        <div class="empty" id="build-auth-gate" data-auth-gate role="status"
+             data-gate-title="Sign in to build"
+             data-gate-note="A build runs on the BuildMind server and needs an account."
+             data-gate-error-title="The service is unavailable"
+             data-gate-error-note="BuildMind could not reach its server. Check the connection and try again.">
+          <span class="empty__mark" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="7" width="10" height="7" rx="1.6"/>
+              <path d="M5.6 7V5.2a2.4 2.4 0 0 1 4.8 0V7"/>
+            </svg>
+          </span>
+          <p class="empty__title">Sign in to build</p>
+          <p class="empty__note">A build runs on the BuildMind server and needs an account.</p>
+          <a class="btn btn--primary empty__action" href="settings.html#account">Sign in</a>
+        </div>
+
+        <div class="workspace" data-auth-only>
           <!-- ============ Composer ============ -->
           <div class="composer">
             <!-- Active project context. Hidden until a project is open, so a
@@ -114,25 +136,25 @@
                 <span class="group-hint group-hint--keys">⌘ + Enter to build</span>
               </div>
 
-              <div class="field-errors field" data-field="prompt">
-              <div class="prompt-block">
-                <label class="sr-only" for="game-prompt">Describe the game you want to build</label>
-                <textarea class="prompt-block__textarea" id="game-prompt" name="prompt"
-                          maxlength="600" spellcheck="true"
-                          placeholder="Describe the game you want to build..."></textarea>
+              <div class="field" data-field="prompt">
+                <div class="prompt-block">
+                  <label class="sr-only" for="game-prompt">Describe the game you want to build</label>
+                  <textarea class="prompt-block__textarea" id="game-prompt" name="prompt"
+                            maxlength="600" spellcheck="true"
+                            placeholder="Describe the game you want to build..."></textarea>
 
-                <div class="prompt-block__bar">
-                  <div class="prompt-block__bar-left">
-                    <span class="prompt-block__count"><span id="prompt-count">0</span> / 600</span>
-                  </div>
-                  <div class="prompt-block__bar-right">
-                    <button class="btn btn--quiet btn--sm" type="button" id="prompt-clear" hidden>Clear</button>
-                    <button class="btn btn--ghost btn--sm" type="button" id="prompt-idea">
-                      Use an example
-                    </button>
+                  <div class="prompt-block__bar">
+                    <div class="prompt-block__bar-left">
+                      <span class="prompt-block__count"><span id="prompt-count">0</span> / 600</span>
+                    </div>
+                    <div class="prompt-block__bar-right">
+                      <button class="btn btn--quiet btn--sm" type="button" id="prompt-clear" hidden>Clear</button>
+                      <button class="btn btn--ghost btn--sm" type="button" id="prompt-idea">
+                        Use an example
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
                 <p class="field__error" id="prompt-error" hidden></p>
               </div>
 
@@ -157,14 +179,31 @@
                 </span>
               </div>
 
+              <!-- Explicit readiness: says what it is and, when it is not
+                   ready, exactly what is missing. Never a mute disabled
+                   button with no explanation. -->
+              <div class="config-note" id="build-config-note" data-state="loading"
+                   aria-live="off">
+                <span class="config-note__mark" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                       stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="8" cy="8" r="5.6"/><path d="M8 5.2v3.2l2 1.2"/>
+                  </svg>
+                </span>
+                <span class="config-note__body">
+                  <span class="config-note__title" id="build-config-note-title">Checking configuration</span>
+                  <span class="config-note__detail" id="build-config-note-detail">Reading the providers this server offers.</span>
+                </span>
+              </div>
+
               <div class="config-grid">
                 <div class="field" data-field="provider">
-                  <label class="field__label" for="provider">Provider</label>
+                  <label class="field__label" for="provider">
+                    Provider
+                    <span class="field__hint" id="provider-hint">Server catalogue</span>
+                  </label>
                   <select class="select" id="provider" name="provider">
-                    <option value="openai">OpenAI</option>
-                    <option value="anthropic">Anthropic</option>
-                    <option value="google">Google</option>
-                    <option value="xai">xAI</option>
+                    <option value="">Loading providers…</option>
                   </select>
                   <p class="field__error" id="provider-error" hidden></p>
                 </div>
@@ -185,7 +224,7 @@
                   </label>
                   <div class="input-group">
                     <input class="input" id="api-key" name="api-key" type="password"
-                           autocomplete="off" spellcheck="false" aria-describedby="api-key-hint">
+                           autocomplete="off" spellcheck="false" aria-describedby="api-key-hint api-key-state">
                     <button class="input-group__action" type="button" id="api-key-toggle"
                             aria-label="Show API key" aria-pressed="false" data-icon="eye">
                       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
@@ -198,22 +237,40 @@
                       </svg>
                     </button>
                   </div>
-                  <p class="field__state" id="api-key-state"></p>
+                  <!-- Credential readiness, in words as well as colour. -->
+                  <p class="cred-state" id="api-key-state" data-state="checking">
+                    <span class="cred-state__dot" aria-hidden="true"></span>
+                    <span class="cred-state__text">Checking</span>
+                  </p>
                   <p class="field__error" id="apiKey-error" hidden></p>
                 </div>
               </div>
             </section>
 
+            <!-- Build action.
+                 The primary action must never wait for a scroll reveal, and it
+                 must never sit on top of a field: it closes the composer as its
+                 own grid row. -->
+            <div class="build-bar">
+              <span class="build-bar__hint">
+                <strong id="build-hint-title">Ready to build</strong>
+                <span id="build-hint-note">Runs on the BuildMind server</span>
+              </span>
+              <!-- Hidden until build.js wires it up: no dead primary action. -->
+              <button class="btn btn--primary" type="button" id="build-button" hidden>
+                Build Game
+              </button>
+            </div>
             <!-- Connections -->
             <section aria-labelledby="conn-label" data-reveal data-reveal-delay="120">
               <div class="group-head">
                 <h2 class="group-label" id="conn-label">Connections</h2>
-                <span class="group-hint">Simulated</span>
+                <span class="group-hint" id="conn-summary">Checking</span>
               </div>
 
               <div class="panel">
                 <div class="panel__body panel__body--flush">
-                  <div class="connection" id="roblox-row" data-status="disconnected">
+                  <div class="connection" id="roblox-row" data-status="checking">
                     <span class="connection__icon" aria-hidden="true">
                       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
                            stroke-linecap="round" stroke-linejoin="round">
@@ -225,7 +282,7 @@
                         <span class="connection__title">Roblox</span>
                         <span class="status status--idle" id="roblox-status">
                           <span class="status__dot" aria-hidden="true"></span>
-                          <span class="status__text">Not connected</span>
+                          <span class="status__text">Checking</span>
                         </span>
                       </span>
                       <span class="connection__sub" id="roblox-sub">Account</span>
@@ -235,7 +292,7 @@
                     </div>
                   </div>
 
-                  <div class="connection" id="studio-row" data-status="disconnected">
+                  <div class="connection" id="studio-row" data-status="checking">
                     <span class="connection__icon" aria-hidden="true">
                       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
                            stroke-linecap="round" stroke-linejoin="round">
@@ -248,7 +305,7 @@
                         <span class="connection__title">Roblox Studio</span>
                         <span class="status status--idle" id="studio-status">
                           <span class="status__dot" aria-hidden="true"></span>
-                          <span class="status__text">Not connected</span>
+                          <span class="status__text">Checking</span>
                         </span>
                       </span>
                       <span class="connection__sub" id="studio-sub">Local bridge</span>
@@ -261,122 +318,112 @@
               </div>
             </section>
 
-            <!-- Build action -->
-            <div class="build-bar" data-reveal="fade" data-reveal-delay="160">
-              <span class="build-bar__hint">
-                <strong id="build-hint-title">Ready to build</strong>
-                <span id="build-hint-note">Simulated — nothing leaves your browser</span>
-              </span>
-              <!-- Hidden until build.js wires it up: no dead primary action. -->
-              <button class="btn btn--primary" type="button" id="build-button" hidden>
-                Build Game
-              </button>
-            </div>
           </div>
 
-          <!-- ============ Activity column ============ -->
-          <aside class="activity-col" aria-label="Build activity">
-            <div class="panel panel--raised" data-reveal="scale" data-reveal-delay="80">
-              <div class="panel__head">
-                <span class="panel__title">Activity</span>
-                <span class="status status--idle" id="build-status">
-                  <span class="status__dot" aria-hidden="true"></span>
-                  <span class="status__text">Ready</span>
+          <!-- ============ Build stage + live activity ============
+               One surface, not five stacked cards: the stage is the focus while
+               a run is in flight, the activity feed is its evidence, and the
+               result replaces the stage when the run settles. -->
+          <aside class="build-stage-panel" id="build-stage-panel" aria-labelledby="stage-panel-title"
+                 data-reveal="scale" data-reveal-delay="80">
+            <header class="stage-head">
+              <h2 class="stage-head__title" id="stage-panel-title">Build activity</h2>
+              <span class="status status--idle" id="build-status">
+                <span class="status__dot" aria-hidden="true"></span>
+                <span class="status__text">Ready</span>
+              </span>
+            </header>
+
+            <!-- Live stage: visualizer + current stage + progress + timeline -->
+            <div class="stage-live" id="stage-live">
+              <div class="worldviz worldviz--stage" data-world id="build-world"></div>
+
+              <!-- The current stage. Title, description and index, never colour
+                   alone; this is the focus of the panel while a run is live. -->
+              <div class="stage-now" id="stage-now" data-status="ready">
+                <span class="stage-now__top">
+                  <span class="stage-now__label" id="stage-now-label">Ready</span>
+                  <span class="stage-now__index" id="stage-now-index"></span>
                 </span>
+                <span class="stage-now__desc" id="stage-now-desc">Describe a game to begin</span>
               </div>
-              <div class="panel__body">
-                <div class="worldviz worldviz--panel" data-world id="build-world"></div>
 
-                <!-- Current stage: title + description + index, never colour alone -->
-                <div class="stage-now" id="stage-now" data-status="ready">
-                  <span class="stage-now__top">
-                    <span class="stage-now__label" id="stage-now-label">Ready</span>
-                    <span class="stage-now__index" id="stage-now-index"></span>
-                  </span>
-                  <span class="stage-now__desc" id="stage-now-desc">Describe a game to begin</span>
+              <div class="progress" id="build-progress" role="group" aria-label="Build progress">
+                <div class="progress__head">
+                  <span class="progress__label">Progress</span>
+                  <span class="progress__value" id="progress-value">0%</span>
                 </div>
-
-                <ol class="timeline" id="build-timeline"></ol>
-              </div>
-            </div>
-
-            <div class="panel" data-reveal="fade" data-reveal-delay="140">
-              <div class="panel__body">
-                <div class="progress" id="build-progress" role="group" aria-label="Build progress">
-                  <div class="progress__head">
-                    <span class="progress__label">Progress</span>
-                    <span class="progress__value" id="progress-value">0%</span>
-                  </div>
-                  <div class="progress__track" role="progressbar" id="progress-bar"
-                       aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
-                       aria-labelledby="progress-state">
-                    <div class="progress__fill" id="progress-fill"></div>
-                  </div>
-                  <div class="progress__stages" id="progress-stages" aria-hidden="true"></div>
-                  <div class="progress__foot">
-                    <span id="progress-state">Ready</span>
-                    <span id="progress-time">—</span>
-                  </div>
+                <div class="progress__track" role="progressbar" id="progress-bar"
+                     aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+                     aria-labelledby="progress-state">
+                  <div class="progress__fill" id="progress-fill"></div>
+                </div>
+                <div class="progress__stages" id="progress-stages" aria-hidden="true"></div>
+                <div class="progress__foot">
+                  <span id="progress-state">Ready</span>
+                  <span id="progress-time"></span>
                 </div>
               </div>
+
+              <!-- Stage map. Each step is named and its status is written out,
+                   so the pipeline never depends on colour to be readable. -->
+              <ol class="timeline" id="build-timeline"></ol>
             </div>
 
-            <!-- Agent activity feed — simulated log lines, newest first -->
-            <div class="panel" id="activity-feed-panel" data-reveal="fade" data-reveal-delay="180" hidden>
-              <div class="panel__head">
-                <span class="panel__title">Log</span>
-                <span class="log__count" id="activity-count">0</span>
+            <!-- Live activity feed — real SSE entries, newest first -->
+            <section class="stage-feed" id="activity-feed-panel" aria-labelledby="stage-feed-title">
+              <div class="stage-feed__head">
+                <h3 class="stage-feed__title" id="stage-feed-title">Live activity</h3>
+                <span class="log__count" id="activity-count"></span>
               </div>
-              <div class="panel__body">
-                <ol class="log" id="activity-feed" aria-label="Simulated build log"
-                    aria-live="off"></ol>
-                <p class="log__empty" id="activity-empty">
-                  Activity appears here while a build runs.
-                </p>
-              </div>
-            </div>
+              <ol class="log" id="activity-feed" aria-label="Build activity"
+                  aria-live="off"></ol>
+              <p class="log__empty" id="activity-empty">
+                Activity appears here while a build runs.
+              </p>
+            </section>
 
-            <!-- Result summary — only after a completed run -->
-            <div class="panel panel--result" id="build-result" data-reveal="fade"
-                 data-reveal-delay="100" hidden aria-labelledby="result-title">
-              <div class="panel__head">
-                <span class="panel__title" id="result-title">Build complete</span>
-                <span class="status status--ready" id="result-status">
-                  <span class="status__dot" aria-hidden="true"></span>
-                  <span class="status__text">Complete</span>
+            <!-- Result — the visual conclusion of a completed run -->
+            <section class="stage-result" id="build-result" hidden aria-labelledby="result-title">
+              <div class="stage-result__head">
+                <span class="stage-result__mark" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                       stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3.6 8.4 6.6 11.4 12.4 5"/>
+                  </svg>
                 </span>
-              </div>
-              <div class="panel__body">
-                <dl class="result">
-                  <div class="result__row">
-                    <dt>Game concept</dt>
-                    <dd id="result-name">—</dd>
-                  </div>
-                  <div class="result__row">
-                    <dt>Build status</dt>
-                    <dd id="result-build">Complete</dd>
-                  </div>
-                  <div class="result__row">
-                    <dt>Validation</dt>
-                    <dd id="result-validation">Passed</dd>
-                  </div>
-                  <div class="result__row">
-                    <dt>Created</dt>
-                    <dd id="result-created">Just now</dd>
-                  </div>
-                </dl>
-                <p class="result__note">Simulated result — nothing was published.</p>
-                <div class="result__actions">
-                  <a class="btn btn--primary btn--sm" id="result-open" href="projects.html">
-                    Open project
-                  </a>
-                  <button class="btn btn--ghost btn--sm" type="button" id="result-again">
-                    Build again
-                  </button>
+                <div class="stage-result__headline">
+                  <h3 class="stage-result__title" id="result-title">Build complete</h3>
+                  <p class="stage-result__sub">Validated on the BuildMind server and added to Projects.</p>
                 </div>
-                <a class="result__link" href="projects.html">View all projects</a>
               </div>
-            </div>
+              <dl class="result">
+                <div class="result__row">
+                  <dt>Game concept</dt>
+                  <dd id="result-name">—</dd>
+                </div>
+                <div class="result__row">
+                  <dt>Status</dt>
+                  <dd id="result-build">Complete</dd>
+                </div>
+                <div class="result__row">
+                  <dt>Validation</dt>
+                  <dd id="result-validation">Passed</dd>
+                </div>
+                <div class="result__row">
+                  <dt>Created</dt>
+                  <dd id="result-created">Just now</dd>
+                </div>
+              </dl>
+              <div class="result__actions">
+                <a class="btn btn--primary btn--sm" id="result-open" href="projects.html">
+                  Open project
+                </a>
+                <button class="btn btn--ghost btn--sm" type="button" id="result-again">
+                  Build again
+                </button>
+              </div>
+            </section>
           </aside>
         </div>
       </div>
@@ -393,7 +440,7 @@
           <a href="projects.html">Projects</a>
           <a href="settings.html">Settings</a>
         </nav>
-        <span class="site-footer__tag">Simulated build</span>
+        <span class="site-footer__tag">Real builds</span>
       </div>
     </footer>
   </div>
@@ -410,10 +457,16 @@
   <script src="js/services/projects/projectModel.js"></script>
   <script src="js/services/projects/localProjectService.js"></script>
   <script src="js/services/settings/localSettingsService.js"></script>
+  <script src="js/services/api/errors.js"></script>
   <script src="js/services/api/apiClient.js"></script>
+  <script src="js/services/api/sseClient.js"></script>
+  <script src="js/services/auth/authService.js"></script>
   <script src="js/services/projects/remoteProjectService.js"></script>
   <script src="js/services/ai/remoteAIService.js"></script>
+  <script src="js/services/connections/remoteRobloxService.js"></script>
+  <script src="js/services/connections/remoteStudioService.js"></script>
   <script src="js/services/mode.js"></script>
+  <script src="js/controllers/authController.js"></script>
   <script src="js/controllers/buildController.js"></script>
   <script src="js/controllers/connectionController.js"></script>
   <script src="js/controllers/projectController.js"></script>
