@@ -1064,20 +1064,6 @@ body.is-sheet-open {
   color: var(--bm-text-faint);
 }
 
-.field__state {
-  font-size: var(--text-micro);
-  color: var(--bm-text-faint);
-  min-height: 1em;
-}
-
-.field__state:empty {
-  display: none;
-}
-
-.field__state.is-present {
-  color: var(--bm-success);
-}
-
 /* Inline error — icon-dot + wording, visible without relying on hue */
 .field__error {
   display: flex;

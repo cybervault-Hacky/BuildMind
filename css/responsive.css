@@ -123,7 +123,7 @@
     padding-inline: 12px;
   }
 
-  .activity-col {
+  .build-stage-panel {
     position: static;
   }
 }
@@ -212,17 +212,8 @@
     padding-bottom: 72px;
   }
 
-  .activity-col {
+  .build-stage-panel {
     position: static;
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 16px;
-  }
-
-  .activity-col > #activity-feed-panel,
-  .activity-col > #build-result {
-    grid-column: 1 / -1;
   }
 
   .build-bar {
@@ -571,10 +562,6 @@
     max-width: 46ch;
   }
 
-  .activity-col {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
 
   .build-bar {
     flex-direction: column-reverse;
@@ -903,6 +890,13 @@
 
   .worldviz {
     max-width: 236px;
+    margin-inline: auto;
+  }
+
+  /* The stage band is a full-width section, not a centred figure. */
+  .worldviz--stage {
+    max-width: 100%;
+    margin-inline: 0;
   }
 
   .hero__visual {
@@ -1058,5 +1052,56 @@
   body {
     background: #fff;
     color: #000;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Narrow phones (≤340px)
+   --------------------------------------------------------------------------
+   At 320px the composer's prompt block and chips measured 4px wider than the
+   viewport, producing a horizontal scroll. The reveal transform is not the
+   cause (the whole shell has overflow-x hidden); the inner controls were.
+   -------------------------------------------------------------------------- */
+@media (max-width: 340px) {
+  .prompt-block__textarea {
+    padding-inline: 14px;
+  }
+
+  .prompt-block__bar {
+    padding-left: 14px;
+    padding-right: 8px;
+  }
+
+  .chips {
+    gap: 5px;
+  }
+
+  .chip {
+    padding-inline: 10px;
+    max-width: 100%;
+  }
+
+  .config-note {
+    padding: var(--space-3);
+  }
+
+  /* A native <select> reports an intrinsic width from its longest option and
+     `min-width: auto` lets that widen the whole composer track. Letting it
+     shrink is what keeps the 320px layout inside the viewport. */
+  .config-grid .select,
+  .config-grid .input {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .config-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stage-head,
+  .stage-live,
+  .stage-feed,
+  .stage-result {
+    padding-inline: var(--space-4);
   }
 }

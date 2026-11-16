@@ -77,6 +77,8 @@
   const MAX_SETTLED_RUNS = 20;
   /** provider → true when the backend already holds a credential for it. */
   const storedCredentials = new Set();
+  /** Providers the backend returned on the last read, or null before any answer. */
+  let adoptedProviders = null;
 
   function emit(event) {
     listeners.forEach((listener) => {
@@ -105,13 +107,23 @@
       }
       return BM.api.listProviders().then((providers) => {
         if (!BM.isOk(providers)) {
-          return ok({ ready: false, mode: "remote", providers: 0, authenticated: true });
+          // No answer: the catalogue is unknown rather than empty.
+          adoptedProviders = null;
+          return ok({ ready: false, mode: "remote", providers: 0, authenticated: true, catalogue: "unknown" });
         }
         const list = providers.data.providers || [];
         // The backend is the authority on which providers and models exist.
         BM.providerCatalog.setProviders(list);
+        adoptedProviders = list.length;
         rememberCredentials(providers.data.credentials);
-        return ok({ ready: true, mode: "remote", providers: list.length, authenticated: true });
+        return ok({
+          ready: true,
+          mode: "remote",
+          providers: list.length,
+          authenticated: true,
+          // The backend answered. `providers: 0` here means it offered none.
+          catalogue: "known",
+        });
       });
     });
   }
@@ -136,6 +148,17 @@
     return storedCredentials.has(String(provider || ""));
   }
 
+  /**
+   * How many providers the backend returned on the last successful read.
+   *
+   * `null` means "no answer yet" and is distinct from `0` ("the server sent an
+   * empty catalogue"). The Build page needs that difference: an empty answer
+   * must not be rendered as if OpenAI and Google had been offered.
+   */
+  function adoptedProviderCount() {
+    return adoptedProviders;
+  }
+
   function isAvailable() {
     return ok({ available: true, mode: "remote", initialized: true });
   }
@@ -143,7 +166,9 @@
   function getProviders() {
     return BM.api.listProviders().then((result) => {
       if (!BM.isOk(result)) return result;
-      BM.providerCatalog.setProviders(result.data.providers || []);
+      const list = result.data.providers || [];
+      BM.providerCatalog.setProviders(list);
+      adoptedProviders = list.length;
       rememberCredentials(result.data.credentials);
       return ok(BM.providerCatalog.list());
     });
@@ -608,6 +633,10 @@
     validateConfiguration,
     verifyProvider,
     hasStoredCredential,
+    /** Synchronous by contract: the underscore hook is not promise-wrapped. */
+    _adoptedProviderCount() {
+      return adoptedProviderCount();
+    },
     forgetCredentials,
     startBuild,
     stopBuild,

@@ -57,10 +57,37 @@
     resultKey: "",
     /** True while a stop request is waiting for the backend to confirm it. */
     stopping: false,
+    /** True while a run holds the configuration controls disabled. */
+    runLock: false,
+    /** How many providers the backend returned; null until it answered. */
+    adoptedProviders: null,
+    /** True once the catalogue has been read at least once. */
+    catalogueChecked: false,
   };
 
   const LAST_INDEX = BUILD_STAGES.length - 1;
   const MAX_FEED_NODES = 40;
+
+  /**
+   * The server also emits a bare stage slug as the activity text when a run
+   * advances straight into testing/fixing/validating (the record has no richer
+   * sentence for that hop). "validating" is internal vocabulary, not a
+   * sentence, so those entries are shown with the stage's own human label.
+   * Everything else passes through exactly as the server sent it.
+   */
+  // Keyed by both the local id and the remote slug the server uses.
+  const STAGE_BY_SLUG = BUILD_STAGES.reduce((acc, stage) => {
+    acc[stage.id] = stage;
+    if (stage.remoteId) acc[stage.remoteId] = stage;
+    return acc;
+  }, {});
+
+  function humaniseActivity(message) {
+    const text = typeof message === "string" ? message.trim() : "";
+    if (!text) return "";
+    const slug = STAGE_BY_SLUG[text.toLowerCase()];
+    return slug ? `${slug.label} the result` : text;
+  }
 
   // Concise prompts that show the range of ideas BuildMind understands.
   // Clicking one only fills the composer; it never starts a build.
@@ -86,6 +113,12 @@
     el.apiKeyToggle = $("#api-key-toggle");
     el.apiKeyState = $("#api-key-state");
     el.configStatus = $("#build-config-status");
+    el.configNote = $("#build-config-note");
+    el.configNoteTitle = $("#build-config-note-title");
+    el.configNoteDetail = $("#build-config-note-detail");
+    el.providerHint = $("#provider-hint");
+    el.connSummary = $("#conn-summary");
+    el.stageLive = $("#stage-live");
     el.buildButton = $("#build-button");
     el.buildBar = $(".build-bar");
     el.hintTitle = $("#build-hint-title");
@@ -116,7 +149,6 @@
     el.stageNowLabel = $("#stage-now-label");
     el.stageNowDesc = $("#stage-now-desc");
     el.stageNowIndex = $("#stage-now-index");
-    el.feedPanel = $("#activity-feed-panel");
     el.feed = $("#activity-feed");
     el.feedEmpty = $("#activity-empty");
     el.feedCount = $("#activity-count");
@@ -222,7 +254,7 @@
 
       // Resolve the step's intended state, then write only what changed.
       let state = "is-pending";
-      let meta = "";
+      let meta = "Not started";
       let isCurrent = false;
 
       if (finished) {
@@ -239,12 +271,17 @@
       } else if (current > -1) {
         if (i === current) {
           state = "is-active";
-          meta = "Now";
+          meta = "Active";
           isCurrent = true;
         } else if (times) {
           state = "is-done";
-          meta = times > 1 ? "×2" : "Done";
+          meta = times > 1 ? "Done ×2" : "Done";
         }
+      } else if (times) {
+        // A settled run that is neither complete nor failed (stopped) keeps
+        // the stages it really reached, marked done, with none active.
+        state = "is-done";
+        meta = times > 1 ? "Done ×2" : "Done";
       }
 
       const classes = ["timeline__step", state];
@@ -315,7 +352,6 @@
     const activity = build.activity || [];
     const total = activity.length;
 
-    setHidden(el.feedPanel, total === 0);
     setHidden(el.feedEmpty, total > 0);
     setText(el.feedCount, total ? String(total) : "");
 
@@ -346,7 +382,7 @@
 
         const text = document.createElement("span");
         text.className = "log__text";
-        text.textContent = entry.message;
+        text.textContent = humaniseActivity(entry.message);
 
         item.appendChild(dot);
         item.appendChild(text);
@@ -368,6 +404,9 @@
     const show = build.status === BUILD.COMPLETE && Boolean(result);
 
     setHidden(el.result, !show);
+    // The result is the conclusion of the panel: while it is up, the pipeline
+    // it summarises steps out of the way instead of stacking above it.
+    setHidden(el.stageLive, show);
     if (!show) return;
 
     // The result card is filled once per run, not once per tick: `render` also
@@ -466,12 +505,14 @@
 
     setText(el.progressState, STATUS_LABEL[build.status]);
 
+    // Elapsed time is labelled. A bare "0.4s" beside the stage segments read as
+    // a stage duration, which it is not — it is time since the run started.
     if (el.progressTime) {
-      if (build.status === BUILD.READY) setText(el.progressTime, "—");
+      if (build.status === BUILD.READY) setText(el.progressTime, "");
       else if (build.endedAt && build.startedAt) {
-        setText(el.progressTime, `${((build.endedAt - build.startedAt) / 1000).toFixed(1)}s`);
+        setText(el.progressTime, `Ran ${((build.endedAt - build.startedAt) / 1000).toFixed(1)}s`);
       } else if (build.startedAt) {
-        setText(el.progressTime, `${((Date.now() - build.startedAt) / 1000).toFixed(1)}s`);
+        setText(el.progressTime, `Running ${((Date.now() - build.startedAt) / 1000).toFixed(1)}s`);
       }
     }
   }
@@ -549,11 +590,19 @@
       el.buildBar.classList.toggle("is-complete", build.status === BUILD.COMPLETE);
     }
 
-    // Configuration is frozen only while a run is in flight.
+    // Configuration is frozen only while a run is in flight. When the run
+    // ends the catalogue painters decide again from the real provider list,
+    // so a loading/empty catalogue stays disabled rather than being unlocked
+    // by the end of a build.
+    local.runLock = running;
     [el.provider, el.model, el.apiKey].forEach((control) => {
       if (!control) return;
       control.disabled = running;
     });
+    if (!running) {
+      paintProviderOptions();
+      paintModelOptions();
+    }
     if (el.prompt) {
       if (running) el.prompt.setAttribute("readonly", "");
       else el.prompt.removeAttribute("readonly");
@@ -570,6 +619,7 @@
      ------------------------------------------------------------------------ */
   function connectionLabel(status) {
     return {
+      checking: "Checking",
       disconnected: "Not connected",
       connecting: "Connecting",
       connected: "Connected",
@@ -579,6 +629,7 @@
 
   function connectionTone(status) {
     return {
+      checking: "idle",
       disconnected: "idle",
       connecting: "active",
       connected: "ready",
@@ -626,6 +677,19 @@
   function paintConnections() {
     paintConnection("roblox");
     paintConnection("studio");
+
+    // One honest summary for the section: "Server-side" alone told the reader
+    // nothing about whether either integration actually exists here.
+    if (el.connSummary) {
+      const { roblox, studio } = getState().connections;
+      const states = [roblox.status, studio.status];
+      let text;
+      if (states.includes("connected")) text = "Connected";
+      else if (states.every((status) => status === "unavailable")) text = "Not configured";
+      else if (states.includes("connecting") || states.includes("checking")) text = "Checking";
+      else text = "Server-side";
+      if (el.connSummary.textContent !== text) el.connSummary.textContent = text;
+    }
   }
 
   async function toggleConnection(target) {
@@ -672,67 +736,218 @@
     }
   }
 
+  /**
+   * Explicit readiness.
+   *
+   * Four honest states: waiting for the server's provider list, not configured,
+   * configuration required (with the exact missing piece), or ready. The note
+   * is written in words as well as tone, so readiness never depends on colour.
+   */
+  function describeReadiness(config) {
+    const { services, auth } = getState();
+
+    if (auth.status === "loading" || !services || services.mode === "unknown") {
+      return {
+        state: "loading",
+        title: "Checking configuration",
+        detail: "Reading the providers this server offers.",
+      };
+    }
+    if (!services.ready || providerCatalogueState() === "empty") {
+      return {
+        state: "unavailable",
+        title: "Providers unavailable",
+        detail: "The server did not return a provider catalogue. Builds cannot start until it does.",
+      };
+    }
+    if (config.id === "ready") {
+      return {
+        state: "ready",
+        title: "Ready to build",
+        detail: `${config.provider.label} · ${config.model.label}`,
+      };
+    }
+    if (!config.provider) {
+      return {
+        state: "incomplete",
+        title: "Configuration required",
+        detail: "Choose an AI provider to start.",
+      };
+    }
+    return {
+      state: "incomplete",
+      title: "Configuration required",
+      detail: config.note,
+    };
+  }
+
+  function paintReadiness(config) {
+    if (!el.configNote) return;
+    const read = describeReadiness(config);
+    el.configNote.dataset.state = read.state;
+    setText(el.configNoteTitle, read.title);
+    setText(el.configNoteDetail, read.detail);
+  }
+
+  /**
+   * Credential readiness. The key is only ever a boolean on this page.
+   *
+   *   session   the server holds a validated credential for this provider
+   *   valid     a key is present in this browser, ready to be sent once
+   *   missing   the selected provider needs a key and none is available
+   *   checking  still asking the server which credentials it holds
+   *   unavailable  no key is needed (managed provider) or none is possible
+   *
+   * `valid` deliberately means "present and accepted by shape", never "the
+   * provider confirmed it" — that check is a server call this page does not
+   * make on every keystroke.
+   */
+  function describeCredential(config) {
+    const { auth } = getState();
+    if (auth.status === "loading") return { state: "checking", text: "Checking" };
+    if (!config.provider) return { state: "missing", text: "No provider selected" };
+    if (!config.needsKey) return { state: "unavailable", text: "No key needed" };
+    if (config.keyPresent) {
+      return getState().apiKeyPresent
+        ? { state: "valid", text: "Key entered — used for this build" }
+        : { state: "session", text: "Key held by the server for this session" };
+    }
+    return { state: "missing", text: `Key required for ${config.provider.label}` };
+  }
+
+  function paintCredentialState(config) {
+    if (!el.apiKeyState) return;
+    const credential = describeCredential(config);
+    if (el.apiKeyState.dataset.state !== credential.state) {
+      el.apiKeyState.dataset.state = credential.state;
+    }
+    const text = el.apiKeyState.querySelector(".cred-state__text");
+    setText(text, credential.text);
+  }
+
   function paintConfigStatus() {
     const config = BM.settingsController.describeConfiguration(getState());
     setConfigStatus(config);
+    paintReadiness(config);
+    paintCredentialState(config);
+  }
 
-    if (el.apiKeyState) {
-      const message = config.keyPresent
-        ? "Key held for this session in memory. Not saved."
-        : config.needsKey
-        ? `${config.provider.label} needs a key before a build can run.`
-        : "No key needed for this provider.";
-      if (el.apiKeyState.textContent !== message) el.apiKeyState.textContent = message;
-    }
+  /**
+   * The catalogue is whatever the server said it is.
+   *
+   * Until that answer arrives the control says it is loading; if the answer is
+   * an empty list or a failure the control says that too. It never falls back
+   * to a hard-coded provider list, because a provider the backend does not
+   * serve would produce a build that cannot run.
+   */
+  /**
+   * `adopted` is the number of providers the backend actually returned.
+   *
+   * It is tracked separately from the catalogue contents because
+   * `providerCatalog.setProviders([])` deliberately keeps the offline list as
+   * its starting value. Trusting the list alone would show OpenAI and Google
+   * as if the server had offered them — a fabricated catalogue, which is the
+   * exact failure this page must not make.
+   */
+  function providerCatalogueState() {
+    const { services } = getState();
+    if (!services || services.mode === "unknown") return "loading";
+    if (!services.ready) return "unavailable";
+    if (local.adoptedProviders === 0) return "empty";
+    if (local.adoptedProviders === null) return "loading";
+    if (!providerList().length) return "empty";
+    return "ready";
   }
 
   function paintProviderOptions() {
     if (!el.provider) return;
 
     const { settings } = getState();
-    const options = providerList()
-      .map(
-        (provider) =>
-          `<option value="${provider.id}"${
-            provider.id === settings.provider ? " selected" : ""
-          }>${provider.label}</option>`
-      )
-      .join("");
+    const list = providerList();
+    const catalogue = providerCatalogueState();
+
+    let options;
+    if (catalogue === "ready") {
+      options = list
+        .map(
+          (provider) =>
+            `<option value="${provider.id}"${
+              provider.id === settings.provider ? " selected" : ""
+            }>${provider.label}</option>`
+        )
+        .join("");
+    } else if (catalogue === "empty") {
+      options = `<option value="">No providers available</option>`;
+    } else if (catalogue === "unavailable") {
+      options = `<option value="">Providers unavailable</option>`;
+    } else {
+      options = `<option value="">Loading providers…</option>`;
+    }
 
     // Avoid rebuilding the list on every render; only when it is stale.
     if (el.provider.dataset.built !== options) {
       el.provider.innerHTML = options;
       el.provider.dataset.built = options;
     }
-    el.provider.value = settings.provider;
+
+    // Loading / empty / error disable the control; a live run locks it
+    // separately (see paintAction) so the two reasons stay independent.
+    if (!local.runLock) el.provider.disabled = catalogue !== "ready";
+    if (el.providerHint) {
+      const hint =
+        catalogue === "ready"
+          ? "Server catalogue"
+          : catalogue === "loading"
+          ? "Loading"
+          : "Unavailable";
+      if (el.providerHint.textContent !== hint) el.providerHint.textContent = hint;
+    }
+    if (catalogue === "ready") el.provider.value = settings.provider;
   }
 
   function paintModelOptions() {
     if (!el.model) return;
 
     const { settings } = getState();
-    const provider = providerFor(settings.provider) || { label: "No provider", models: [] };
-    const models = provider.models;
-    const options = models
-      .map(
-        (model) =>
-          `<option value="${model.id}"${
-            model.id === settings.model ? " selected" : ""
-          }>${model.label}</option>`
-      )
-      .join("");
+    const catalogue = providerCatalogueState();
+    const provider = providerFor(settings.provider) || null;
+    const models = provider ? provider.models : [];
+
+    let options;
+    if (catalogue !== "ready") {
+      options = `<option value="">${
+        catalogue === "loading" ? "Loading models…" : "No models available"
+      }</option>`;
+    } else if (!provider) {
+      options = `<option value="">Choose a provider</option>`;
+    } else if (!models.length) {
+      // A provider with no models can never produce a build; say so plainly.
+      options = `<option value="">No models available</option>`;
+    } else {
+      options = models
+        .map(
+          (model) =>
+            `<option value="${model.id}"${
+              model.id === settings.model ? " selected" : ""
+            }>${model.label}</option>`
+        )
+        .join("");
+    }
 
     if (el.model.dataset.built !== options) {
       el.model.dataset.built = options;
       el.model.innerHTML = options;
     }
-    // No provider means no models: say so instead of showing a stale list.
-    el.model.disabled = models.length === 0;
-    if (models.length === 0) return;
-    el.model.value = settings.model;
+
+    const selectable = catalogue === "ready" && Boolean(provider) && models.length > 0;
+    if (!local.runLock) el.model.disabled = !selectable;
+    if (selectable) el.model.value = settings.model;
 
     const hint = $("#model-hint");
-    if (hint) hint.textContent = provider.label;
+    if (hint) {
+      const text = provider ? provider.label : "—";
+      if (hint.textContent !== text) hint.textContent = text;
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -964,7 +1179,27 @@
       });
     }
 
-    if (changed.includes("settings") || changed.includes("apiKeyPresent") || changed.length === 0) {
+    // Readiness depends on the provider catalogue, the asked-for provider and
+    // the session's credentials — all of which arrive asynchronously after
+    // first paint. Repainting on `services`/`auth` is what lets the controls
+    // leave their "Loading providers…" state without a hard-coded list.
+    if (
+      changed.includes("settings") ||
+      changed.includes("apiKeyPresent") ||
+      changed.includes("services") ||
+      changed.includes("auth") ||
+      changed.length === 0
+    ) {
+      // The remote service adopts the backend's list; the count tells this
+      // renderer whether the server really offered anything.
+      const remote = BM.aiService;
+      if (remote && typeof remote._adoptedProviderCount === "function") {
+        const count = remote._adoptedProviderCount();
+        if (typeof count === "number" || count === null) {
+          local.adoptedProviders = count;
+          local.catalogueChecked = true;
+        }
+      }
       paintProviderOptions();
       paintModelOptions();
       paintConfigStatus();
@@ -1288,6 +1523,11 @@
     // while a run is actually in flight: the tick stops itself the moment the
     // build leaves a running status, so an idle page carries no timer at all.
     startProgressClock();
+
+    // The shell scans reveals during boot, before this page has painted its
+    // timeline and stage content. One rescan registers what this module added
+    // and is the safety net for any reveal the observer sat just outside of.
+    if (typeof BM.scanReveals === "function") BM.scanReveals();
 
     // Intent helper kept for manual testing and later integration.
     Object.assign(BM, { requestBuild, handleBuildClick });

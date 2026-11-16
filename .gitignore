@@ -20,3 +20,6 @@ backend/.workspaces-e2e/
 # --- browser/test artifacts ---
 coverage/
 .arena/
+
+# Local QA tooling (not part of the product)
+.tools/
